@@ -18,17 +18,16 @@ import streamlit as st
 
 # ---------- 1. A清理練習與完整切塊函式 ----------
 def clean_text(text: str) -> str:
-    """TODO A：傳入str，回傳保留段落、合併行內空白的新字串。"""
+    """A：傳入str，回傳保留段落、合併行內空白的新字串。"""
     # 已提供：統一換行，之後只需處理\n。
     normalized = text.replace("\r\n", "\n").replace("\r", "\n")
-    cleaned_lines = []
-    for line in normalized.split("\n"):
-        compact = " ".join(line.split())
-        if compact:
-            cleaned_lines.append(compact)
-        elif cleaned_lines and cleaned_lines[-1] != "":
-            cleaned_lines.append("")
-    return "\n".join(cleaned_lines)
+    # 1. 逐行合併多餘空白：split()不給參數會切掉空白與tab，再用一個空白接回。
+    lines = [" ".join(line.split()) for line in normalized.split("\n")]
+    joined = "\n".join(lines)
+    # 2. 連續空白行最多保留一個：3個以上的\n縮成2個（中間剛好一個空白行）。
+    joined = re.sub(r"\n{3,}", "\n\n", joined)
+    # 3. 去掉頭尾空白後return；只動空白，日期、數字、標點都不刪。
+    return joined.strip()
 
 
 def chunk_text(text: str, chunk_size: int = 800, overlap: int = 120) -> list[dict]:
