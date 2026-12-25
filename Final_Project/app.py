@@ -423,6 +423,11 @@ with st.expander(f"目前收錄的文件（共{len(library['chunks'])}段）"):
     for name in sorted({item["source"] for item in library["chunks"]}):
         st.write(f"{name}：{sum(item['source'] == name for item in library['chunks'])}段")
 
+# 範例問題：來自questions.json，純文字，可以選取複製到下面的輸入框
+with st.expander("範例問題（可複製到下方輸入框測試）", expanded=True):
+    examples = json.loads((APP_DIR / "questions.json").read_text(encoding="utf-8"))
+    st.markdown("\n".join(f"{number}. {example['question']}" for number, example in enumerate(examples, start=1)))
+
 with st.form("agent_form"):
     question = st.text_input("你的問題", placeholder="例如：我必修修了40學分、通識12、專業選修30、外系8學分，還差多少才能畢業？")
     submitted = st.form_submit_button("送出（最多3次Embedding＋5次Responses）")
