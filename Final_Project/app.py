@@ -389,6 +389,7 @@ def run_agent(client, question, model, library):
 # ---------- 4. 畫面：表單送出才處理，結果存在session_state ----------
 MAX_REQUESTS = 40        # 每個session最多送出40次請求（約5題）
 PER_QUESTION = 3 + 5     # 一題最多3次Embedding＋5次Responses
+MAX_QUESTION = 300       # 問題最多300字，避免超長輸入增加費用；超過的部分由輸入框截掉
 
 
 def step_rows(record):
@@ -413,8 +414,8 @@ def step_rows(record):
 st.title("資管系修業規定助理")
 st.caption("以世新大學資管系資訊管理組113學年度入學為例；回答僅供參考，以系辦公告為準。請勿輸入個資。")
 st.session_state.setdefault("library", None)   # 片段與文件向量：第一次查詢時建立向量
-st.session_state.setdefault("used", 0)         # 這個session已送出的請求數（失敗也算）
-st.session_state.setdefault("record", None)    # 最近一題的紀錄
+# used：這個session已送出的請求數（失敗也算）；record：最近一題的紀錄
+st.session_state.setdefault("usage", {"used": 0, "record": None})
 if st.session_state.library is None:
     st.session_state.library = {"chunks": load_chunks(APP_DIR / "data"), "vectors": None,
                                 "model": read_setting("OPENAI_EMBEDDING_MODEL", "text-embedding-3-small")}
@@ -430,31 +431,33 @@ with st.expander("範例問題（可複製到下方輸入框測試）", expanded
     st.markdown("\n".join(f"{number}. {example['question']}" for number, example in enumerate(examples, start=1)))
 
 with st.form("agent_form"):
-    question = st.text_input("你的問題", placeholder="例如：我必修修了40學分、通識12、專業選修30、外系8學分，還差多少才能畢業？")
+    question = st.text_input(f"你的問題（最多{MAX_QUESTION}字）", max_chars=MAX_QUESTION,
+                             placeholder="例如：我必修修了40學分、通識12、專業選修30、外系8學分，還差多少才能畢業？")
     submitted = st.form_submit_button("送出（最多3次Embedding＋5次Responses）")
 
 if submitted:
-    st.session_state.record = None   # 新提交先清掉舊結果
+    st.session_state.usage["record"] = None   # 新提交先清掉舊結果
     key = read_setting("OPENAI_API_KEY")
     # ---------- 4-1. 送出前的三個檢查：都不送請求 ----------
     if not question.strip():
         st.warning("請先輸入問題。")
-    elif st.session_state.used + PER_QUESTION > MAX_REQUESTS:
-        st.warning(f"這個session已送出{st.session_state.used}次請求，再一題可能超過{MAX_REQUESTS}次上限，不再送出。")
+    elif st.session_state.usage["used"] + PER_QUESTION > MAX_REQUESTS:
+        st.warning(f"這個session已送出{st.session_state.usage['used']}次請求，再一題可能超過{MAX_REQUESTS}次上限，不再送出。")
     elif not key:
         st.error("缺少OPENAI_API_KEY：本機寫在本資料夾的.env，部署時寫在Streamlit Cloud的Secrets。")
     else:
         # ---------- 4-2. 執行Agent：失敗也會回傳紀錄，請求數照實累加 ----------
+        usage = st.session_state.usage   # 先取出一般dict，執行後記帳不必再碰Streamlit
         with st.spinner("Agent執行中…"):
             client = OpenAI(api_key=key, max_retries=0, timeout=60.0)
             record = run_agent(client, question, read_setting("OPENAI_MODEL", "gpt-5.4-mini"), library)
-        st.session_state.used += record["requests"]
-        st.session_state.record = record
+            usage["used"] += record["requests"]   # 緊接在執行後記帳：畫面中途重跑也不會漏算
+            usage["record"] = record
 
-st.caption(f"這個session已送出 {st.session_state.used}／{MAX_REQUESTS} 次請求。")
+st.caption(f"這個session已送出 {st.session_state.usage['used']}／{MAX_REQUESTS} 次請求。")
 
 # ---------- 5. 顯示與下載：重跑畫面不會再呼叫API ----------
-record = st.session_state.record
+record = st.session_state.usage["record"]
 if record is not None:
     st.subheader("回答")
     st.write(f"結束原因：{STOP_LABELS[record['stop']]}｜本題送出{record['requests']}次請求")
